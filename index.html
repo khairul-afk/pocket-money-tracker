@@ -4,7 +4,7 @@
 @media(max-width:800px){.grid{grid-template-columns:1fr}.scene{width:58%}header>div,main{padding-inline:16px}nav button{padding:9px}.metrics{gap:14px}.metrics div+div{padding-left:14px}}
 @media(max-width:650px){header>div{height:62px}nav{position:fixed;bottom:0;left:0;width:100%;background:white;z-index:4;padding:6px 4px calc(6px + env(safe-area-inset-bottom));border-top:1px solid #dce5df}nav button{flex:1;flex-direction:column;gap:3px;font-size:13px;padding:7px 1px}main{padding-bottom:90px}.heading{margin:19px 0 14px;flex-wrap:wrap;gap:4px}h1{font-size:24px}.heading .muted{font-size:13px}.hero,.card{padding:18px;border-radius:16px}.scene{height:79%;width:70%;bottom:auto;top:0;mask-image:linear-gradient(black 55%,transparent)}.big{font-size:33px}.metrics{gap:9px}.metrics small{font-size:12px}.metrics b{font-size:14px}.metrics div+div{padding-left:9px}.grid,.stack{gap:14px}.grid{margin:14px 0}h2{font-size:18px}.item{gap:7px;flex-wrap:wrap}.item .grow{min-width:80px}.cats{gap:7px}#toast{bottom:90px}.row{gap:7px}.card>.row{flex-wrap:wrap}.num{font-size:22px}.heading svg{display:none}}
 </style>
-<header><div><div class=brand><svg viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#096850"/><path d="M9 11h22v12Q20 36 9 23Z" fill="#b6efbf"/><path d="M12 15q8 9 16 0" stroke="#096850" stroke-width="3" fill="none" stroke-linecap="round"/></svg>Pocket</div><nav></nav><button class=circle id=prefs aria-label="Settings" onclick="settings()"></button></div></header><main></main><dialog></dialog><div hidden id=toast role=status></div>
+<header><div><div class=brand><svg viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#096850"/><path d="M9 11h22v12Q20 36 9 23Z" fill="#b6efbf"/><path d="M12 15q8 9 16 0" stroke="#096850" stroke-width="3" fill="none" stroke-linecap="round"/></svg>Pocket</div><nav></nav><div class=buttons><button class=soft id=sync onclick="account()">Sign in</button><button class=circle id=prefs aria-label="Settings" onclick="settings()"></button></div></div></header><main></main><dialog></dialog><div hidden id=toast role=status></div>
 <template><svg class="scene" viewBox="0 0 650 210" preserveAspectRatio="none"><defs>
 <linearGradient id="sky" x2="1" y2=".25"><stop stop-color="#094c40"/><stop offset="1" stop-color="#70b99d"/></linearGradient><linearGradient id="fade"><stop stop-color="#094c40"/><stop offset=".55" stop-color="#094c40" stop-opacity="0"/></linearGradient>
 <path id="pine" d="M0 0l-8 21 4-2-10 20 7-3-13 23 18-4v10h4V55l18 4-13-23 7 3L4 19l4 2Z"/>
@@ -27,9 +27,91 @@ Food:'M4 3v6q3 4 6 0V3M7 3v18M19 21V3q-6 3-5 11h5',Petrol:'M3 21V4h11v17M2 21h14
 const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(k=='Other'?4:1.8)+'" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[k]+'"/></svg>',cats=['Food','Petrol','Shopping','Bike','Family','Other'],badge=k=>'<span class=badge style="background:'+(['#fff0df','#e5efff','#f1e9ff','#dcf6f1','#ffe6ed','#edf0f3'][cats.indexOf(k)]||'#e3f5eb')+';color:'+(['#d87423','#3675ce','#8551c8','#118875','#cf5273','#546674'][cats.indexOf(k)]||'#087356')+'">'+icon(k)+'</span>'
 $('#prefs').innerHTML=icon('gear')
 const key='pocketMY1:'+location.pathname,date=()=>new Date(Date.now()+28800000).toISOString().slice(0,10),fmt=(d,o={day:'numeric',month:'short',year:'numeric'})=>new Date(d+'T12:00').toLocaleDateString('en-GB',o),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),rm=n=>'RM '+(n/100).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2}),sum=a=>a.reduce((t,x)=>t+x.v,0),id=()=>crypto.randomUUID(),num=n=>n==null?'':n/100
-let db=JSON.parse(localStorage.getItem(key))||{months:{},bills:[],debts:[],logs:[],goal:100000,end:(Number(date().slice(0,4))+1)+'-12-31',base:0,grab:0},today=date(),month=today.slice(0,7),tab='Today',timer
+const emptyData=()=>({months:{},bills:[],debts:[],logs:[],goal:100000,end:(Number(date().slice(0,4))+1)+'-12-31',base:0,grab:0})
+const localData=()=>JSON.parse(localStorage.getItem(key))||emptyData()
+let db=localData(),today=date(),month=today.slice(0,7),tab='Today',timer
+let auth,store,F,A,user,ref,unsubscribe,last='',revision=0,session=0,writing=false,ready=false
+function status(t,locked=false){$('#sync').textContent=t;main.inert=locked;$('#prefs').disabled=locked;$('nav').inert=locked}
+function validate(o){
+const validId=v=>typeof v=='string'&&/^[a-f0-9-]{36}$/.test(v)
+const money=v=>Number.isSafeInteger(v)&&v>=0
+const dateOK=v=>typeof v=='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))
+if(!o||!money(o.goal)||!o.goal||!money(o.base)||!money(o.grab)||!dateOK(o.end)||!o.months||typeof o.months!='object'||Array.isArray(o.months))throw Error()
+for(const [k,v] of Object.entries(o.months))if(!/^\d{4}-\d\d$/.test(k)||!Object.values(v).every(money))throw Error()
+for(const group of [o.logs,o.debts,o.bills]){
+if(!Array.isArray(group))throw Error()
+for(const x of group)if(!validId(x.id)||!Number.isSafeInteger(x.v)||x.name!=null&&typeof x.name!='string'||x.debt&&!validId(x.debt)||x.bill&&!validId(x.bill))throw Error()
+}
+if(o.logs.some(x=>!dateOK(x.date)||![...cats,'Grab','Savings','Bill','Debts'].includes(x.k))||o.bills.some(x=>!(+x.day>=1&&+x.day<=31)||!/^\d{4}-\d\d$/.test(x.start)))throw Error()
+return o
+}
+function account(){
+if(!ready&&!user){if(confirm('Cloud sign-in is unavailable. Local entries remain on this device. Reload and try again?'))location.reload();return}
+dlg.innerHTML=row('<h2>Cloud sync</h2>',btn('Close','dlg.close()','link'))+'<br>'+(user?'<p>Google account</p><b class=grow>'+esc(user.email)+'</b><p style="margin:16px 0">Signing out returns to this browser’s separate local records.</p>'+btn('Sign out','logout()','primary')+btn('Reconnect','location.reload()','link'):'<p>Use the same Google account on each device. Only your account can open its synced records in Pocket.</p><br><p class=muted>Existing browser entries stay separate. You can copy them when starting an empty cloud account.</p><br>'+btn('Continue with Google','login()','primary'))
+dlg.showModal()
+}
+async function login(){dlg.close();try{const provider=new A.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});await A.signInWithPopup(auth,provider)}catch(e){alert('Google sign-in did not finish. Allow pop-ups and try again. '+(e.code||''))}}
+async function logout(){if(writing)return;dlg.close();try{await A.signOut(auth)}catch{alert('Sign-out failed. Please try again.')}}
+function receive(snapshot,token){
+if(token!==session||writing||snapshot.metadata.hasPendingWrites)return
+if(snapshot.metadata.fromCache){status('Reconnecting…',true);return}
+const record=snapshot.exists()?snapshot.data():{revision:0,payload:JSON.stringify(emptyData())}
+if(record.revision<revision)return
+if(record.payload!==last||record.revision!==revision){
+if(dlg.open){dlg.close();toast('Records updated on another device. Please reopen your form.')}
+db=validate(JSON.parse(record.payload));last=record.payload;revision=record.revision;render()
+}
+status('Synced')
+if(!revision&&localStorage.getItem(key)&&!sessionStorage.getItem('asked:'+user.uid)){
+sessionStorage.setItem('asked:'+user.uid,'yes')
+if(confirm('Copy your local Pocket records, including balances and debts, to the empty Firebase account for '+user.email+'? Cancel keeps them separate.')){db=validate(localData());save()}
+}
+}
+function listen(){
+const token=session
+unsubscribe?.()
+unsubscribe=F.onSnapshot(ref,{includeMetadataChanges:true},s=>{try{receive(s,token)}catch{status('Sync error',true)}},()=>{if(token===session)status('Sync error',true)})
+}
+function changeUser(u){
+session++;unsubscribe?.();unsubscribe=null;user=u;writing=false;last='';revision=0;dlg.close();tab='Today';month=date().slice(0,7)
+db=u?emptyData():localData();render();$('#sync').disabled=false
+if(!u){status('Sign in');return}
+status('Connecting…',true);ref=F.doc(store,'pocket',u.uid);listen()
+}
+async function startCloud(config){
+status('Connecting…',true);$('#sync').disabled=true
+try{
+const url='https://www.gstatic.com/firebasejs/13.5.1/firebase-'
+let app;[app,A,F]=await Promise.race([Promise.all(['app','auth','firestore'].map(k=>import(url+k+'.js'))),new Promise((_,reject)=>setTimeout(reject,15000))])
+const project=app.initializeApp(config)
+auth=A.getAuth(project);store=F.getFirestore(project);ready=true
+A.onAuthStateChanged(auth,changeUser,()=>status('Sign-in error',true))
+}catch{status('Local only');$('#sync').disabled=false}
+}
+async function save(){
+if(!user){try{localStorage.setItem(key,JSON.stringify(db))}catch{alert('Storage unavailable. Export a backup in Settings.')}dlg.close();render();return}
+if(writing)return
+const payload=JSON.stringify(db),expected=revision,target=ref,token=session
+writing=true;unsubscribe?.();dlg.close();status('Saving…',true);$('#sync').disabled=true
+try{
+validate(db)
+if(new Blob([payload]).size>=950000)throw Error('limit')
+await F.runTransaction(store,async tx=>{
+const current=await tx.get(target)
+if((current.exists()?current.data().revision:0)!==expected)throw Error('conflict')
+tx.set(target,{payload,revision:expected+1})
+})
+if(token!==session)return
+revision=expected+1;last=payload;render();toast('Saved to cloud')
+}catch(e){
+if(token!==session)return
+db=JSON.parse(last);render()
+alert(e.message==='conflict'?'Another device saved first. Your change was not saved. Review the latest data and retry.':e.message==='limit'?'Storage limit reached. This change was not saved.':'Change not saved. Check your connection and try again.')
+}finally{if(token===session){writing=false;$('#sync').disabled=false;status('Checking…',true);listen()}}
+}
+window.addEventListener('beforeunload',e=>{if(writing){e.preventDefault();e.returnValue=''}})
+
 function toast(t){$('#toast').hidden=false;$('#toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('#toast').hidden=true,3000)}
-function save(){try{localStorage.setItem(key,JSON.stringify(db))}catch{alert('Storage unavailable. Changes may be lost. Export a backup in Settings.')}dlg.close();render()}
 const btn=(t,a,c='soft')=>'<button type=button class="'+c+'" onclick="'+a+'">'+t+'</button>',row=(a,b)=>'<div class=row>'+a+b+'</div>',card=(t,b,a='')=>'<section class=card>'+row('<h2>'+t+'</h2>',a)+b+'</section>',empty=(k,t)=>'<div class=empty>'+badge(k)+t+'</div>',bar=p=>'<div class=bar><div style="width:'+Math.min(100,100*p)+'%"></div></div>',metric=(t,v)=>'<div><small>'+t+'</small><b>'+rm(v)+'</b></div>',hero=(t,v,m)=>'<section class=hero>'+$('template').innerHTML+'<div>'+t+'<div class=big>'+rm(v)+'</div><div class=metrics>'+m+'</div></div></section>',goto=t=>{tab=t;month=date().slice(0,7);render();window.scrollTo(0,0)},shift=(m,n)=>{let d=new Date(m+'-01T12:00Z');d.setUTCMonth(d.getUTCMonth()+n);return d.toISOString().slice(0,7)},remaining=d=>d.v-sum(db.logs.filter(x=>x.debt==d.id)),saved=()=>db.base+sum(db.logs.filter(x=>x.k=='Savings'))
 function bills(m){return db.bills.filter(b=>b.start<=m&&(!b.end||m<=b.end)).map(b=>{
 let paid=db.logs.find(x=>x.bill==b.id&&x.month==m),debt=db.debts.find(d=>d.id==b.debt),due=m+'-'+String(Math.min(b.day,new Date(Date.parse(shift(m,1)+'-01')-86400000).getUTCDate())).padStart(2,'0')
@@ -67,7 +149,7 @@ dlg.querySelector('button').setAttribute('aria-label','Close')
 dlg.querySelector('form').onsubmit=e=>{e.preventDefault();let o=Object.fromEntries(new FormData(e.target));for(let k in o)if(e.target.elements.namedItem(k).step=='0.01'||e.target.elements.namedItem(k).step=='.01')o[k]=Math.round(o[k]*100);fn(o)}
 dlg.showModal()}
 function balances(s){let a=db.months[month]||{};modal('Monthly balances',['Salary','Cash','GX Bank','Boost'].map(k=>field(k+' (RM)',k,num(a[k]??(k=='Salary'?s:0)))).join('')+'<small>Salary carries forward. Account balances are snapshots and do not affect your budget.</small>',o=>{db.months[month]=o;save()})}
-function spend(k){let el=$('#amount');el.max=999999999;if(!el.reportValidity())return;add(k,Math.round(el.value*100));toast(k+' saved')}
+function spend(k){let el=$('#amount');el.max=999999999;if(!el.reportValidity())return;add(k,Math.round(el.value*100));if(!user)toast(k+' saved')}
 function add(k,v,x={}){db.logs.push({id:id(),k,v,date:date(),...x});save()}
 function removeLog(i){let x=db.logs.find(x=>x.id==i);if(x.k=='Savings'&&saved()<x.v)return alert('Undo a withdrawal first.');if(confirm('Undo '+(x.name||x.k)+' · '+rm(x.v)+'?')){db.logs=db.logs.filter(y=>y.id!=i);save()}}
 function entry(k,i){let d=db.debts.find(d=>d.id==i);modal(d?'Extra payment':i?'Take out':k=='Grab'?'Grab earnings':'Add savings',amount()+(d?'<small>Only record payments you haven’t marked paid in Month.</small>':''),o=>{if(d&&o.v>remaining(d)||i=='out'&&o.v>saved())return alert('Amount exceeds the remaining balance.');add(k,i=='out'?-o.v:o.v,d?{debt:i,name:d.name}:i?{name:'Withdrawal'}:{})})}
@@ -79,9 +161,11 @@ function bill(i){let b=db.bills.find(x=>x.id==i)||{},m=tab=='Month'?month:date()
 if(i&&db.logs.some(x=>x.bill==i&&x.month>=m))return alert('Undo payments for this and later months before editing.')
 modal(i?'Edit bill':'Add bill',field('Bill name','name',b.name||'','text maxlength=60')+amount(b.v)+field('Due day','day',b.day||1,'number min=1 max=31 step=1')+'<label>Repeats<select name=repeat><option value=yes>Monthly</option><option value=no '+(b.end?'selected':'')+'>Once</option></select></label><label>Paying this goes toward a debt<select name=debt><option value="">None</option>'+db.debts.filter(remaining).map(d=>'<option value="'+d.id+'" '+(d.id==b.debt?'selected':'')+'>'+esc(d.name)+'</option>').join('')+'</select></label><small>Changes apply from '+fmt(m+'-01',{month:'long',year:'numeric'})+' onward.</small>',o=>{if(i)endBill(i,m);db.bills.push({...o,id:id(),start:m,end:o.repeat=='no'?m:''});save()},'Save bill',i?btn('Delete from this month onward',"endBill('"+i+"','"+m+"');save()",'danger'):'')}
 function endBill(i,m){let b=db.bills.find(x=>x.id==i);if(b.start==m)db.bills=db.bills.filter(x=>x.id!=i);else b.end=shift(m,-1)}
-function settings(){modal('Settings',field('Monthly Grab goal (RM)','grab',num(db.grab))+'<small>Entries are stored only in this browser. Export a backup before switching devices or clearing browser data.</small>',o=>{db.grab=o.grab;save()},'Save',btn('Export backup','backup()')+'<label>Restore backup<input type=file accept=".json" onchange="restore(this)"></label>')}
+function settings(){modal('Settings',field('Monthly Grab goal (RM)','grab',num(db.grab))+'<small>' + (user?'Synced with '+esc(user.email):'Local records on this browser. Sign in for cloud sync.') + '</small>',o=>{db.grab=o.grab;save()},'Save',btn('Export backup','backup()')+'<label>Restore backup<input type=file accept=".json" onchange="restore(this)"></label>')}
 function backup(){let a=document.createElement('a');a.download='Pocket-'+date()+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-async function restore(el){let old=db;try{let o=JSON.parse(await el.files[0].text());if(!o.months||!o.goal||!/^\d{4}-\d\d-\d\d$/.test(o.end)||![...o.logs,...o.bills,...o.debts].every(x=>/^[a-f0-9-]{36}$/.test(x.id)&&Number.isSafeInteger(x.v)&&(!x.k||[...cats,'Grab','Savings','Bill','Debts'].includes(x.k))))throw Error();if(confirm('Replace current data with this backup?')){db=o;render();save()}}catch{db=old;render();alert('Invalid Pocket backup.')}}
-render();setInterval(()=>{if(date()!=today&&!dlg.open){month=date().slice(0,7);render()}},30000)
+async function restore(el){const token=session,rev=revision;try{const o=validate(JSON.parse(await el.files[0].text()));if(session!==token||revision!==rev||!dlg.open)return alert('Records changed. Please retry.');if(confirm(user?'Replace all cloud data for '+user.email+' on every device with this backup?':'Replace this browser’s local records with this backup?')){db=o;save()}}catch{alert('Invalid Pocket backup.')}}
+render();startCloud({apiKey:"AIzaSyCmVLVK74EPQpDNBEYdbTYgHW5j9EZ4y0c",authDomain:"pocket-money-tracker-a8d31.firebaseapp.com",projectId:"pocket-money-tracker-a8d31",storageBucket:"pocket-money-tracker-a8d31.firebasestorage.app",messagingSenderId:"186004389768",appId:"1:186004389768:web:1d249752283e98b18c443d"});setInterval(()=>{if(date()!=today&&!dlg.open){month=date().slice(0,7);render()}},30000)
 </script></html>
+
+
 
